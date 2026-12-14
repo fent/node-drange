@@ -5,6 +5,7 @@ For adding/subtracting sets of range of numbers.
 [![npm version](https://img.shields.io/npm/v/drange.svg)](https://npmjs.org/package/drange)
 [![Node CI](https://github.com/fent/node-drange/actions/workflows/nodejs.yml/badge.svg)](https://github.com/fent/node-drange/actions/workflows/nodejs.yml)
 [![codecov](https://codecov.io/gh/fent/node-drange/branch/master/graph/badge.svg)](https://codecov.io/gh/fent/node-drange)
+[![CodSpeed Badge](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://codspeed.io/fent/node-drange)
 
 # Usage
 
