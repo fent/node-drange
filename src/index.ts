@@ -1,6 +1,6 @@
 const rangeLength = (low: number, high: number): number => 1 + high - low;
 
-// Private helper class
+// Private helper class (immutable once constructed).
 class SubRange {
   public low: number;
   public high: number;
@@ -12,51 +12,6 @@ class SubRange {
     this.length = rangeLength(low, high);
   }
 
-  overlaps(range: SubRange): boolean {
-    return range.low <= this.high && this.low <= range.high;
-  }
-
-  touches(range: SubRange): boolean {
-    return range.low <= this.high + 1 && this.low - 1 <= range.high;
-  }
-
-  covers(range: SubRange): boolean {
-    return this.low <= range.low && range.high <= this.high;
-  }
-
-  isInside(range: SubRange): boolean {
-    return range.low < this.low && this.high < range.high;
-  }
-
-  isBefore(range: SubRange): boolean {
-    return this.high < range.low;
-  }
-
-  // Returns inclusive combination of SubRanges as a SubRange.
-  add(range: SubRange): SubRange {
-    return new SubRange(
-      Math.min(this.low, range.low),
-      Math.max(this.high, range.high),
-    );
-  }
-
-  // Returns subtraction of SubRanges as an array of SubRanges.
-  // (There's a case where subtraction divides it in 2)
-  subtract(range: SubRange): SubRange[] {
-    if (range.covers(this)) {
-      return [];
-    } else if (range.isInside(this)) {
-      return [
-        new SubRange(this.low, range.low - 1),
-        new SubRange(range.high + 1, this.high),
-      ];
-    } else if (range.low <= this.low) {
-      return [new SubRange(range.high + 1, this.high)];
-    } else {
-      return [new SubRange(this.low, range.low - 1)];
-    }
-  }
-
   toString(): string {
     return this.low === this.high
       ? this.low.toString()
@@ -66,6 +21,21 @@ class SubRange {
 
 const toSubRange = (low: number, high?: number): SubRange =>
   new SubRange(low, high === undefined ? low : high);
+
+// First index `i` where `ranges[i].high >= target` (or `ranges.length` if none).
+const lowerBoundByHigh = (ranges: SubRange[], target: number): number => {
+  let lo = 0;
+  let hi = ranges.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (ranges[mid].high < target) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+};
 
 /**
  * For adding/subtracting sets of range of numbers.
@@ -99,10 +69,36 @@ class DRange {
     }
   }
 
-  private _update_length(): void {
-    this.length = this.ranges.reduce((previous, range) => {
-      return previous + range.length;
-    }, 0);
+  private _addSubRange(subrange: SubRange): void {
+    const ranges = this.ranges;
+    const len = ranges.length;
+
+    // Fast path: appending strictly after the last existing range.
+    if (len === 0 || ranges[len - 1].high + 1 < subrange.low) {
+      ranges.push(subrange);
+      this.length += subrange.length;
+      return;
+    }
+
+    const start = lowerBoundByHigh(ranges, subrange.low - 1);
+    let low = subrange.low;
+    let high = subrange.high;
+    let end = start;
+    let removedLength = 0;
+
+    while (end < len && ranges[end].low <= high + 1) {
+      if (ranges[end].low < low) low = ranges[end].low;
+      if (ranges[end].high > high) high = ranges[end].high;
+      removedLength += ranges[end].length;
+      end++;
+    }
+
+    const merged =
+      low === subrange.low && high === subrange.high
+        ? subrange
+        : new SubRange(low, high);
+    ranges.splice(start, end - start, merged);
+    this.length += merged.length - removedLength;
   }
 
   /**
@@ -114,31 +110,45 @@ class DRange {
    */
   add(drange: DRange): this;
   add(a: number | DRange, b?: number): this {
-    const _add = (subrange: SubRange): void => {
-      let i = 0;
-      while (
-        i < this.ranges.length &&
-        !subrange.touches(this.ranges[i]) &&
-        this.ranges[i].isBefore(subrange)
-      ) {
-        i++;
-      }
-      const newRanges = this.ranges.slice(0, i);
-      while (i < this.ranges.length && subrange.touches(this.ranges[i])) {
-        subrange = subrange.add(this.ranges[i]);
-        i++;
-      }
-      newRanges.push(subrange);
-      this.ranges = newRanges.concat(this.ranges.slice(i));
-      this._update_length();
-    };
-
     if (a instanceof DRange) {
-      a.ranges.forEach(_add);
+      for (let i = 0; i < a.ranges.length; i++) {
+        this._addSubRange(a.ranges[i]);
+      }
     } else {
-      _add(toSubRange(a, b));
+      this._addSubRange(toSubRange(a, b));
     }
     return this;
+  }
+
+  private _subtractSubRange(subrange: SubRange): void {
+    const ranges = this.ranges;
+    const len = ranges.length;
+    const start = lowerBoundByHigh(ranges, subrange.low);
+    let end = start;
+    const replacements: SubRange[] = [];
+    let removedLength = 0;
+    let addedLength = 0;
+
+    while (end < len && ranges[end].low <= subrange.high) {
+      const cur = ranges[end];
+      removedLength += cur.length;
+      if (cur.low < subrange.low) {
+        const leftPart = new SubRange(cur.low, subrange.low - 1);
+        replacements.push(leftPart);
+        addedLength += leftPart.length;
+      }
+      if (cur.high > subrange.high) {
+        const rightPart = new SubRange(subrange.high + 1, cur.high);
+        replacements.push(rightPart);
+        addedLength += rightPart.length;
+      }
+      end++;
+    }
+
+    if (end > start) {
+      ranges.splice(start, end - start, ...replacements);
+      this.length += addedLength - removedLength;
+    }
   }
 
   /**
@@ -150,24 +160,12 @@ class DRange {
    */
   subtract(drange: DRange): this;
   subtract(a?: number | DRange, b?: number): this {
-    const _subtract = (subrange: SubRange): void => {
-      let i = 0;
-      while (i < this.ranges.length && !subrange.overlaps(this.ranges[i])) {
-        i++;
-      }
-      let newRanges = this.ranges.slice(0, i);
-      while (i < this.ranges.length && subrange.overlaps(this.ranges[i])) {
-        newRanges = newRanges.concat(this.ranges[i].subtract(subrange));
-        i++;
-      }
-      this.ranges = newRanges.concat(this.ranges.slice(i));
-      this._update_length();
-    };
-
     if (a instanceof DRange) {
-      a.ranges.forEach(_subtract);
+      for (let i = 0; i < a.ranges.length; i++) {
+        this._subtractSubRange(a.ranges[i]);
+      }
     } else if (a != null) {
-      _subtract(toSubRange(a, b));
+      this._subtractSubRange(toSubRange(a, b));
     }
     return this;
   }
@@ -182,26 +180,29 @@ class DRange {
   intersect(drange: DRange): this;
   intersect(a?: number | DRange, b?: number): this {
     const newRanges: SubRange[] = [];
-    const _intersect = (subrange: SubRange): void => {
-      let i = 0;
-      while (i < this.ranges.length && !subrange.overlaps(this.ranges[i])) {
-        i++;
-      }
-      while (i < this.ranges.length && subrange.overlaps(this.ranges[i])) {
-        const low = Math.max(this.ranges[i].low, subrange.low);
-        const high = Math.min(this.ranges[i].high, subrange.high);
-        newRanges.push(new SubRange(low, high));
+    let totalLength = 0;
+    const ranges = this.ranges;
+    const intersectSubRange = (subrange: SubRange): void => {
+      let i = lowerBoundByHigh(ranges, subrange.low);
+      while (i < ranges.length && ranges[i].low <= subrange.high) {
+        const low = Math.max(ranges[i].low, subrange.low);
+        const high = Math.min(ranges[i].high, subrange.high);
+        const overlap = new SubRange(low, high);
+        newRanges.push(overlap);
+        totalLength += overlap.length;
         i++;
       }
     };
 
     if (a instanceof DRange) {
-      a.ranges.forEach(_intersect);
+      for (let i = 0; i < a.ranges.length; i++) {
+        intersectSubRange(a.ranges[i]);
+      }
     } else if (a != null) {
-      _intersect(toSubRange(a, b));
+      intersectSubRange(toSubRange(a, b));
     }
     this.ranges = newRanges;
-    this._update_length();
+    this.length = totalLength;
     return this;
   }
 
