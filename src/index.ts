@@ -110,13 +110,42 @@ class DRange {
    */
   add(drange: DRange): this;
   add(a: number | DRange, b?: number): this {
-    if (a instanceof DRange) {
-      for (let i = 0; i < a.ranges.length; i++) {
-        this._addSubRange(a.ranges[i]);
-      }
-    } else {
+    if (!(a instanceof DRange)) {
       this._addSubRange(toSubRange(a, b));
+      return this;
     }
+
+    const left = this.ranges;
+    const right = a.ranges;
+    const merged: SubRange[] = [];
+    let totalLength = 0;
+    let i = 0;
+    let j = 0;
+
+    const pushMerged = (r: SubRange): void => {
+      const last = merged[merged.length - 1];
+      if (!last || last.high + 1 < r.low) {
+        merged.push(r);
+        totalLength += r.length;
+      } else if (r.high > last.high) {
+        const combined = new SubRange(last.low, r.high);
+        totalLength += combined.length - last.length;
+        merged[merged.length - 1] = combined;
+      }
+    };
+
+    while (i < left.length && j < right.length) {
+      if (left[i].low <= right[j].low) {
+        pushMerged(left[i++]);
+      } else {
+        pushMerged(right[j++]);
+      }
+    }
+    while (i < left.length) pushMerged(left[i++]);
+    while (j < right.length) pushMerged(right[j++]);
+
+    this.ranges = merged;
+    this.length = totalLength;
     return this;
   }
 
@@ -161,9 +190,43 @@ class DRange {
   subtract(drange: DRange): this;
   subtract(a?: number | DRange, b?: number): this {
     if (a instanceof DRange) {
-      for (let i = 0; i < a.ranges.length; i++) {
-        this._subtractSubRange(a.ranges[i]);
+      const left = this.ranges;
+      const right = a.ranges;
+      const result: SubRange[] = [];
+      let totalLength = 0;
+      let j = 0;
+
+      for (let i = 0; i < left.length; i++) {
+        let low = left[i].low;
+        const high = left[i].high;
+
+        while (j < right.length && right[j].high < low) {
+          j++;
+        }
+
+        while (j < right.length && right[j].low <= high) {
+          if (right[j].low > low) {
+            const part = new SubRange(low, right[j].low - 1);
+            result.push(part);
+            totalLength += part.length;
+          }
+          if (right[j].high >= high) {
+            low = high + 1;
+            break;
+          }
+          low = right[j].high + 1;
+          j++;
+        }
+
+        if (low <= high) {
+          const rem = low === left[i].low ? left[i] : new SubRange(low, high);
+          result.push(rem);
+          totalLength += rem.length;
+        }
       }
+
+      this.ranges = result;
+      this.length = totalLength;
     } else if (a != null) {
       this._subtractSubRange(toSubRange(a, b));
     }
@@ -181,8 +244,30 @@ class DRange {
   intersect(a?: number | DRange, b?: number): this {
     const newRanges: SubRange[] = [];
     let totalLength = 0;
-    const ranges = this.ranges;
-    const intersectSubRange = (subrange: SubRange): void => {
+
+    if (a instanceof DRange) {
+      const left = this.ranges;
+      const right = a.ranges;
+      let i = 0;
+      let j = 0;
+
+      while (i < left.length && j < right.length) {
+        const low = Math.max(left[i].low, right[j].low);
+        const high = Math.min(left[i].high, right[j].high);
+        if (low <= high) {
+          const overlap = new SubRange(low, high);
+          newRanges.push(overlap);
+          totalLength += overlap.length;
+        }
+        if (left[i].high < right[j].high) {
+          i++;
+        } else {
+          j++;
+        }
+      }
+    } else if (a != null) {
+      const subrange = toSubRange(a, b);
+      const ranges = this.ranges;
       let i = lowerBoundByHigh(ranges, subrange.low);
       while (i < ranges.length && ranges[i].low <= subrange.high) {
         const low = Math.max(ranges[i].low, subrange.low);
@@ -192,15 +277,8 @@ class DRange {
         totalLength += overlap.length;
         i++;
       }
-    };
-
-    if (a instanceof DRange) {
-      for (let i = 0; i < a.ranges.length; i++) {
-        intersectSubRange(a.ranges[i]);
-      }
-    } else if (a != null) {
-      intersectSubRange(toSubRange(a, b));
     }
+
     this.ranges = newRanges;
     this.length = totalLength;
     return this;

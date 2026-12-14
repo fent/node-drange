@@ -34,11 +34,15 @@ describe('add sets', () => {
   it('should allow adding another DRange', () => {
     const drange = new DRange(1, 5);
     drange.add(15, 20);
+    drange.add(40, 45);
     const erange = new DRange(6);
     erange.add(17, 30);
     drange.add(erange);
-    assert.equal(drange.toString(), '[ 1-6, 15-30 ]');
-    assert.equal(drange.length, 22);
+    assert.equal(drange.toString(), '[ 1-6, 15-30, 40-45 ]');
+    assert.equal(drange.length, 28);
+    drange.add(new DRange(50, 55));
+    assert.equal(drange.toString(), '[ 1-6, 15-30, 40-45, 50-55 ]');
+    assert.equal(drange.length, 34);
   });
   it('in the beginning of the range', () => {
     const drange = new DRange(10, 20);
@@ -82,6 +86,13 @@ describe('subtract sets', () => {
     drange.subtract(erange);
     assert.equal(drange.toString(), '[ 3-5, 7-16, 31-100 ]');
     assert.equal(drange.length, 83);
+  });
+  it('should handle subtracting a DRange with non-overlapping and covering ranges', () => {
+    const drange = new DRange(10, 20).add(30, 40).add(50, 55);
+    const erange = new DRange(1, 5).add(10, 25).add(32, 35);
+    drange.subtract(erange);
+    assert.equal(drange.toString(), '[ 30-31, 36-40, 50-55 ]');
+    assert.equal(drange.length, 13);
   });
   it('should allow subtracting ranges added out of order', () => {
     const drange = new DRange();
