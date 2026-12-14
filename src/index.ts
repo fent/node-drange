@@ -87,11 +87,15 @@ class DRange {
   constructor(low?: number, high?: number);
   constructor(drange: DRange);
   constructor(a?: number | DRange, b?: number) {
+    if (a instanceof DRange) {
+      this.ranges = a.ranges.slice();
+      this.length = a.length;
+      return;
+    }
     this.ranges = [];
     this.length = 0;
     if (a != null) {
-      if (a instanceof DRange) this.add(a);
-      else this.add(a, b);
+      this.add(a, b);
     }
   }
 
@@ -245,7 +249,7 @@ class DRange {
     return this.ranges.map((subrange) => ({
       low: subrange.low,
       high: subrange.high,
-      length: rangeLength(subrange.low, subrange.high),
+      length: subrange.length,
     }));
   }
 }
