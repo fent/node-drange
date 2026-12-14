@@ -311,14 +311,15 @@ class DRange {
    * Get contained numbers.
    */
   numbers(): number[] {
-    return this.ranges.reduce((result, subrange) => {
-      let i = subrange.low;
-      while (i <= subrange.high) {
-        result.push(i);
-        i++;
+    const result = new Array<number>(this.length);
+    let pos = 0;
+    for (let r = 0; r < this.ranges.length; r++) {
+      const { low, high } = this.ranges[r];
+      for (let i = low; i <= high; i++) {
+        result[pos++] = i;
       }
-      return result;
-    }, [] as number[]);
+    }
+    return result;
   }
 
   /**
